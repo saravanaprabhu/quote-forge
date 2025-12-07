@@ -1,4 +1,5 @@
 import { useState, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,13 +15,31 @@ import { QuotePreview } from "@/components/QuotePreview";
 import { PriceBookModal } from "@/components/PriceBookModal";
 import type { CompanyDetails, CustomerDetails, LineItem, PriceBookItem } from "@/lib/types";
 
+interface ApiPriceBookItem {
+  id: string;
+  name: string;
+  description: string;
+  unitPrice: string;
+}
+
+function mapApiToLocal(item: ApiPriceBookItem): PriceBookItem {
+  return {
+    id: item.id,
+    name: item.name,
+    description: item.description,
+    unitPrice: parseFloat(item.unitPrice),
+  };
+}
+
 export default function NewQuote() {
   const previewRef = useRef<HTMLDivElement>(null);
   const [showPreview, setShowPreview] = useState(true);
   const [priceBookOpen, setPriceBookOpen] = useState(false);
 
-  // todo: remove mock functionality - initial values
-  const [quoteNumber, setQuoteNumber] = useState("QT-2024-001");
+  const [quoteNumber, setQuoteNumber] = useState(() => {
+    const now = new Date();
+    return `QT-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${Math.random().toString(36).substring(2, 5).toUpperCase()}`;
+  });
   const [quoteDate, setQuoteDate] = useState(new Date().toISOString().split("T")[0]);
   const [validUntil, setValidUntil] = useState(
     new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]
@@ -53,14 +72,15 @@ export default function NewQuote() {
     "1. 50% advance payment required to start the project.\n2. Balance payment upon project completion.\n3. Prices are valid for 30 days from quote date."
   );
 
-  // todo: remove mock functionality
-  const priceBookItems: PriceBookItem[] = [
-    { id: "1", name: "Website Development", description: "Full-stack web application", unitPrice: 150000 },
-    { id: "2", name: "Mobile App Development", description: "Cross-platform mobile app", unitPrice: 200000 },
-    { id: "3", name: "Logo Design", description: "Brand identity package", unitPrice: 25000 },
-    { id: "4", name: "SEO Package", description: "3-month SEO optimization", unitPrice: 45000 },
-    { id: "5", name: "Content Writing", description: "10 blog posts", unitPrice: 15000 },
-  ];
+  const { data: priceBookItems = [] } = useQuery<PriceBookItem[]>({
+    queryKey: ["/api/price-book"],
+    queryFn: async () => {
+      const response = await fetch("/api/price-book");
+      if (!response.ok) throw new Error("Failed to fetch");
+      const data: ApiPriceBookItem[] = await response.json();
+      return data.map(mapApiToLocal);
+    },
+  });
 
   const subtotal = lineItems.reduce((sum, item) => sum + item.amount, 0);
 

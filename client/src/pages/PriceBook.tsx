@@ -1,67 +1,93 @@
 import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Plus, Search, Package } from "lucide-react";
+import { Plus, Search, Package, Loader2 } from "lucide-react";
 import { PriceBookItemCard } from "@/components/PriceBookItemCard";
 import { PriceBookItemForm } from "@/components/PriceBookItemForm";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import type { PriceBookItem } from "@/lib/types";
 
+interface ApiPriceBookItem {
+  id: string;
+  name: string;
+  description: string;
+  unitPrice: string;
+}
+
+function mapApiToLocal(item: ApiPriceBookItem): PriceBookItem {
+  return {
+    id: item.id,
+    name: item.name,
+    description: item.description,
+    unitPrice: parseFloat(item.unitPrice),
+  };
+}
+
 export default function PriceBook() {
+  const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<PriceBookItem | null>(null);
 
-  // todo: remove mock functionality
-  const [items, setItems] = useState<PriceBookItem[]>([
-    {
-      id: "1",
-      name: "Website Development",
-      description: "Full-stack web application development with React and Node.js backend",
-      unitPrice: 150000,
+  const { data: items = [], isLoading } = useQuery<PriceBookItem[]>({
+    queryKey: ["/api/price-book"],
+    queryFn: async () => {
+      const response = await fetch("/api/price-book");
+      if (!response.ok) throw new Error("Failed to fetch");
+      const data: ApiPriceBookItem[] = await response.json();
+      return data.map(mapApiToLocal);
     },
-    {
-      id: "2",
-      name: "Mobile App Development",
-      description: "Cross-platform mobile app with React Native",
-      unitPrice: 200000,
+  });
+
+  const createMutation = useMutation({
+    mutationFn: async (item: Omit<PriceBookItem, "id">) => {
+      return apiRequest("POST", "/api/price-book", {
+        name: item.name,
+        description: item.description,
+        unitPrice: item.unitPrice.toString(),
+      });
     },
-    {
-      id: "3",
-      name: "Logo Design",
-      description: "Brand identity package including logo variations and guidelines",
-      unitPrice: 25000,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/price-book"] });
+      toast({ title: "Item added", description: "Price book item created successfully." });
     },
-    {
-      id: "4",
-      name: "SEO Package",
-      description: "3-month SEO optimization and keyword research",
-      unitPrice: 45000,
+    onError: () => {
+      toast({ title: "Error", description: "Failed to create item.", variant: "destructive" });
     },
-    {
-      id: "5",
-      name: "Content Writing",
-      description: "10 blog posts with keyword optimization",
-      unitPrice: 15000,
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: async ({ id, ...item }: { id: string } & Partial<Omit<PriceBookItem, "id">>) => {
+      const body: Record<string, string> = {};
+      if (item.name !== undefined) body.name = item.name;
+      if (item.description !== undefined) body.description = item.description;
+      if (item.unitPrice !== undefined) body.unitPrice = item.unitPrice.toString();
+      
+      return apiRequest("PATCH", `/api/price-book/${id}`, body);
     },
-    {
-      id: "6",
-      name: "Social Media Management",
-      description: "Monthly social media management package",
-      unitPrice: 20000,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/price-book"] });
+      toast({ title: "Item updated", description: "Price book item updated successfully." });
     },
-    {
-      id: "7",
-      name: "UI/UX Design",
-      description: "Complete user interface and experience design",
-      unitPrice: 75000,
+    onError: () => {
+      toast({ title: "Error", description: "Failed to update item.", variant: "destructive" });
     },
-    {
-      id: "8",
-      name: "Cloud Hosting Setup",
-      description: "AWS/GCP cloud infrastructure setup and configuration",
-      unitPrice: 35000,
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      return apiRequest("DELETE", `/api/price-book/${id}`);
     },
-  ]);
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/price-book"] });
+      toast({ title: "Item deleted", description: "Price book item removed." });
+    },
+    onError: () => {
+      toast({ title: "Error", description: "Failed to delete item.", variant: "destructive" });
+    },
+  });
 
   const filteredItems = items.filter(
     (item) =>
@@ -80,24 +106,33 @@ export default function PriceBook() {
   };
 
   const handleDelete = (id: string) => {
-    setItems(items.filter((item) => item.id !== id));
+    deleteMutation.mutate(id);
   };
 
   const handleSave = (itemData: Omit<PriceBookItem, "id"> & { id?: string }) => {
     if (itemData.id) {
-      setItems(
-        items.map((item) =>
-          item.id === itemData.id ? { ...item, ...itemData } : item
-        )
-      );
+      updateMutation.mutate({
+        id: itemData.id,
+        name: itemData.name,
+        description: itemData.description,
+        unitPrice: itemData.unitPrice,
+      });
     } else {
-      const newItem: PriceBookItem = {
-        ...itemData,
-        id: Math.random().toString(36).substring(2, 9),
-      };
-      setItems([...items, newItem]);
+      createMutation.mutate({
+        name: itemData.name,
+        description: itemData.description,
+        unitPrice: itemData.unitPrice,
+      });
     }
   };
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
 
   return (
     <div className="p-6 space-y-6">
