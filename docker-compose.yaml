@@ -1,0 +1,22 @@
+version: '3.8'
+
+services:
+  db:
+    # Use the official Postgres image
+    image: postgres:15-alpine
+    # Map port 5432 from the container to port 5432 on your host machine
+    ports:
+      - "5432:5432"
+    # Define environment variables for Postgres configuration
+    environment:
+      POSTGRES_USER: myuser # The user for your database
+      POSTGRES_PASSWORD: mypassword # The password for your database
+      POSTGRES_DB: mydb # The name of the database to create
+    # Persist the data outside the container
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # Restart the container if it stops for any reason
+    restart: always
+
+volumes:
+  postgres_data:
